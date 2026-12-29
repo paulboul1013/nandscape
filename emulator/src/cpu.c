@@ -1,0 +1,196 @@
+#include "cpu.h"
+
+#include "bus.h"
+
+void cpu_init(Cpu *c) {
+    *c = (Cpu){.pc = RAM_BASE};
+}
+
+// ---------------------------------------------------------------------------
+// 取出指令裡的常數
+//
+// 正負號永遠在 inst 的第 31 位。(int32_t)inst >> n 會用正負號填滿左邊，
+// 也就是符號擴展；inst >> n（無號）則是補 0。
+// 回傳 uint32_t 是因為負數以補數存放，直接相加就會得到正確結果。
+// ---------------------------------------------------------------------------
+
+static uint32_t imm_i(uint32_t inst) {
+    return (uint32_t)((int32_t)inst >> 20);
+}
+
+static uint32_t imm_s(uint32_t inst) {
+    return ((uint32_t)((int32_t)inst >> 25) << 5)  // imm[11:5]，含正負號
+         | ((inst >> 7) & 0x1f);                   // imm[4:0]
+}
+
+static uint32_t imm_b(uint32_t inst) {
+    return ((uint32_t)((int32_t)inst >> 31) << 12)  // imm[12]，含正負號
+         | (((inst >> 7) & 0x1) << 11)              // imm[11]
+         | (((inst >> 25) & 0x3f) << 5)             // imm[10:5]
+         | (((inst >> 8) & 0xf) << 1);              // imm[4:1]，imm[0] 是 0
+}
+
+static uint32_t imm_u(uint32_t inst) {
+    return inst & 0xfffff000;
+}
+
+// TODO imm_j：jal 用的常數。參考 imm_b，對照指令的位元位置：
+//   inst 31     → imm[20]，含正負號
+//   inst 30–21  → imm[10:1]
+//   inst 20     → imm[11]
+//   inst 19–12  → imm[19:12]
+//
+// static uint32_t imm_j(uint32_t inst) { ... }
+
+// ---------------------------------------------------------------------------
+// 執行一條指令
+//
+// 填指令的方法：把 TODO 那一行換成 case。例如 f3=4 的 xor 就寫成
+//     case 4: ... break;
+// 沒填的指令會走到 default，回傳 STEP_ILLEGAL。
+// ---------------------------------------------------------------------------
+
+StepResult cpu_step(Cpu *c) {
+    // 取指
+    uint32_t inst;
+    if (c->pc % 4 != 0 || !bus_read(c->pc, 4, &inst)) return STEP_BUS_ERROR;
+
+    // 解碼：這些欄位的位置在每種格式都一樣
+    uint32_t op = inst & 0x7f;
+    uint32_t rd = (inst >> 7) & 31;
+    uint32_t f3 = (inst >> 12) & 7;
+    uint32_t rs1 = (inst >> 15) & 31;
+    uint32_t rs2 = (inst >> 20) & 31;
+    uint32_t f7 = inst >> 25;
+
+    // 先把來源暫存器讀出來。a、b 是無號數，要當有號數時寫 (int32_t)a
+    uint32_t a = c->x[rs1];
+    uint32_t b = c->x[rs2];
+    uint32_t next = c->pc + 4;  // 分支和跳轉改這個變數，不要直接改 c->pc
+
+    // 執行
+    switch (op) {
+    case 0x33:  // 暫存器版運算：rd = a 和 b 的運算結果
+        switch (f7) {
+        case 0x00:
+            switch (f3) {
+            case 0: c->x[rd] = a + b; break;  // add（示範）
+            // TODO f3=1 sll    位移量只看 b 的低 5 位
+            // TODO f3=2 slt    有號比較
+            // TODO f3=3 sltu   無號比較
+            // TODO f3=4 xor
+            // TODO f3=5 srl    左邊補 0
+            // TODO f3=6 or
+            // TODO f3=7 and
+            default: return STEP_ILLEGAL;
+            }
+            break;
+        case 0x20:
+            switch (f3) {
+            // TODO f3=0 sub
+            // TODO f3=5 sra    左邊補正負號
+            default: return STEP_ILLEGAL;
+            }
+            break;
+        case 0x01:  // M 擴充，建議最後再做
+            switch (f3) {
+            // TODO f3=0 mul
+            // TODO f3=1 mulh   提示：先轉成 64 位元再乘
+            // TODO f3=2 mulhsu
+            // TODO f3=3 mulhu
+            // TODO f3=4 div    除以 0 和溢位要先處理，否則模擬器自己會當掉
+            // TODO f3=5 divu
+            // TODO f3=6 rem
+            // TODO f3=7 remu
+            default: return STEP_ILLEGAL;
+            }
+            break;
+        default: return STEP_ILLEGAL;
+        }
+        break;
+
+    case 0x13: {  // 常數版運算：rd = a 和 imm 的運算結果
+        uint32_t imm = imm_i(inst);
+        switch (f3) {
+        case 0: c->x[rd] = a + imm; break;  // addi（示範）
+        // TODO f3=1 slli   f7=0x00，位移量就是 rs2 那 5 個位元（不是 b）
+        // TODO f3=2 slti
+        // TODO f3=3 sltiu  imm 一樣先符號擴展，再當成無號數比較
+        // TODO f3=4 xori
+        // TODO f3=5 srli（f7=0x00）和 srai（f7=0x20）
+        // TODO f3=6 ori
+        // TODO f3=7 andi
+        default: return STEP_ILLEGAL;
+        }
+        break;
+    }
+
+    case 0x03: {  // 讀記憶體：rd = memory[a + imm]
+        uint32_t addr = a + imm_i(inst);
+        uint32_t value;
+        switch (f3) {
+        case 2:  // lw（示範）
+            if (!bus_read(addr, 4, &value)) return STEP_BUS_ERROR;
+            c->x[rd] = value;
+            break;
+        // TODO f3=0 lb     讀 1 byte，符號擴展到 32 位元
+        // TODO f3=1 lh     讀 2 bytes，符號擴展到 32 位元
+        // TODO f3=4 lbu    讀 1 byte，高位補 0
+        // TODO f3=5 lhu    讀 2 bytes，高位補 0
+        default: return STEP_ILLEGAL;
+        }
+        break;
+    }
+
+    case 0x23: {  // 寫記憶體：memory[a + imm] = b
+        uint32_t addr = a + imm_s(inst);
+        switch (f3) {
+        case 2:  // sw（示範）
+            if (!bus_write(addr, 4, b)) return STEP_BUS_ERROR;
+            break;
+        // TODO f3=0 sb
+        // TODO f3=1 sh
+        default: return STEP_ILLEGAL;
+        }
+        break;
+    }
+
+    case 0x63: {  // 條件分支：條件成立就跳到 pc + imm
+        uint32_t target = c->pc + imm_b(inst);
+        switch (f3) {
+        case 0: if (a == b) next = target; break;  // beq（示範）
+        // TODO f3=1 bne
+        // TODO f3=4 blt    有號比較
+        // TODO f3=5 bge    有號比較
+        // TODO f3=6 bltu
+        // TODO f3=7 bgeu
+        default: return STEP_ILLEGAL;
+        }
+        break;
+    }
+
+    case 0x37:  // lui（示範）
+        c->x[rd] = imm_u(inst);
+        break;
+
+    // TODO op=0x17 auipc  rd = pc + imm_u
+    // TODO op=0x6f jal    rd = pc + 4，跳到 pc + imm_j（先完成上面的 imm_j）
+    // TODO op=0x67 jalr   f3=0，rd = pc + 4，跳到 a + imm_i，並把目標的第 0 位清成 0
+
+    case 0x0f:  // fence：單核心而且照順序執行，不用做事
+        if (f3 != 0) return STEP_ILLEGAL;
+        break;
+
+    case 0x73:  // 系統指令，整條比對
+        if (inst == 0x00000073) return STEP_ECALL;
+        if (inst == 0x00100073) return STEP_EBREAK;
+        return STEP_ILLEGAL;
+
+    default:
+        return STEP_ILLEGAL;
+    }
+
+    c->x[0] = 0;  // x0 永遠是 0，就算剛才有指令寫它
+    c->pc = next;
+    return STEP_OK;
+}
