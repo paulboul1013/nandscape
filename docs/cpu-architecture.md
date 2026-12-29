@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | 2026-12-29 | ISA 採用 RISC-V，不自行設計指令集 | 可先用 GCC/Clang 產生測試程式，並有 QEMU 等現成工具可對照；自創 ISA 則要自己做這些工具 |
 | 2026-12-29 | 指令範圍採用 RV32IM：RV32I 基本整數指令 40 條，加上 M 擴充的乘除法 8 條 | 瀏覽器排版、JavaScript 和數字轉字串都常用乘除法，只用加法和位移的迴圈來算會慢很多 |
+| 2026-12-29 | 硬體用 SystemVerilog 撰寫，以 Verilator 模擬 | SystemVerilog 是業界常用的硬體描述語言；Verilator 免費，會把設計轉成 C++ 程式，執行很快 |
 
 ## 提議中（尚未確認）
 
@@ -53,10 +54,12 @@ PC → 指令記憶體 → Decoder → 暫存器 → ALU → 資料記憶體 →
 
 ### 平台
 
-- 用 SystemVerilog 撰寫，以 Verilator 模擬。FPGA 可做可不做，留到最後。
+- FPGA 可做可不做，留到最後。
 - 記憶體配置和周邊（UART、timer、virtio 磁碟、網路、鍵盤、顯示）比照 QEMU 的 `virt` 機器，讓同一個 kernel 能在各個環境執行。
 
 ### 模擬器
+
+自製模擬器的架構見 [emulator.md](emulator.md)。
 
 | 工具 | 用途 |
 | --- | --- |
@@ -66,6 +69,5 @@ PC → 指令記憶體 → Decoder → 暫存器 → ALU → 資料記憶體 →
 
 ## 待決問題
 
-1. 硬體是否用 SystemVerilog 撰寫、Verilator 模擬？
-2. 自製模擬器用 C 還是 Rust？建議 C，因為之後自製的編譯器也是編譯 C，語言一致。
-3. 有沒有 FPGA 板，或打算購買？不影響開工。
+1. 自製模擬器的架構、語言（C 或 Rust）和實作方式，見 [emulator.md](emulator.md#待決問題)。
+2. 有沒有 FPGA 板，或打算購買？不影響開工。
