@@ -43,10 +43,6 @@ static uint32_t imm_j(uint32_t inst) {
 
 // ---------------------------------------------------------------------------
 // 執行一條指令
-//
-// 填指令的方法：把 TODO 那一行換成 case。例如 f3=4 的 xor 就寫成
-//     case 4: ... break;
-// 沒填的指令會走到 default，回傳 STEP_ILLEGAL。
 // ---------------------------------------------------------------------------
 
 StepResult cpu_step(Cpu *c) {
@@ -91,16 +87,31 @@ StepResult cpu_step(Cpu *c) {
             default: return STEP_ILLEGAL;
             }
             break;
-        case 0x01:  // M 擴充，建議最後再做
+        case 0x01:  // M 擴充
             switch (f3) {
-            // TODO f3=0 mul
-            // TODO f3=1 mulh   提示：先轉成 64 位元再乘
-            // TODO f3=2 mulhsu
-            // TODO f3=3 mulhu
-            // TODO f3=4 div    除以 0 和溢位要先處理，否則模擬器自己會當掉
-            // TODO f3=5 divu
-            // TODO f3=6 rem
-            // TODO f3=7 remu
+            case 0: c->x[rd] = a * b; break;  // mul
+            case 1: {  // mulh
+                int64_t product = (int64_t)(int32_t)a * (int32_t)b;
+                c->x[rd] = (uint64_t)product >> 32;
+                break;
+            }
+            case 2: {  // mulhsu，只有 rs1 視為有號數
+                int64_t product = (int64_t)(int32_t)a * b;
+                c->x[rd] = (uint64_t)product >> 32;
+                break;
+            }
+            case 3: c->x[rd] = ((uint64_t)a * b) >> 32; break;  // mulhu
+
+            // 有號除法和餘數先擴展到 64 位，讓 INT32_MIN / -1 可表示。
+            // 除數為 0 時，商全為 1，餘數等於被除數。
+            case 4:  // div
+                c->x[rd] = b ? (uint32_t)((int64_t)(int32_t)a / (int32_t)b) : UINT32_MAX;
+                break;
+            case 5: c->x[rd] = b ? a / b : UINT32_MAX; break;  // divu
+            case 6:  // rem
+                c->x[rd] = b ? (uint32_t)((int64_t)(int32_t)a % (int32_t)b) : a;
+                break;
+            case 7: c->x[rd] = b ? a % b : a; break;  // remu
             default: return STEP_ILLEGAL;
             }
             break;
