@@ -137,29 +137,35 @@ StepResult cpu_step(Cpu *c) {
         uint32_t addr = a + imm_i(inst);
         uint32_t value;
         switch (f3) {
-        case 2:  // lw（示範）
-            if (!bus_read(addr, 4, &value)) return STEP_BUS_ERROR;
-            c->x[rd] = value;
+        case 0:  // lb
+        case 4:  // lbu
+            if (!bus_read(addr, 1, &value)) return STEP_BUS_ERROR;
+            if (f3 == 0) value = (uint32_t)(int8_t)value;
             break;
-        // TODO f3=0 lb     讀 1 byte，符號擴展到 32 位元
-        // TODO f3=1 lh     讀 2 bytes，符號擴展到 32 位元
-        // TODO f3=4 lbu    讀 1 byte，高位補 0
-        // TODO f3=5 lhu    讀 2 bytes，高位補 0
+        case 1:  // lh
+        case 5:  // lhu
+            if (!bus_read(addr, 2, &value)) return STEP_BUS_ERROR;
+            if (f3 == 1) value = (uint32_t)(int16_t)value;
+            break;
+        case 2:  // lw
+            if (!bus_read(addr, 4, &value)) return STEP_BUS_ERROR;
+            break;
         default: return STEP_ILLEGAL;
         }
+        c->x[rd] = value;
         break;
     }
 
     case 0x23: {  // 寫記憶體：memory[a + imm] = b
         uint32_t addr = a + imm_s(inst);
+        uint32_t size;
         switch (f3) {
-        case 2:  // sw（示範）
-            if (!bus_write(addr, 4, b)) return STEP_BUS_ERROR;
-            break;
-        // TODO f3=0 sb
-        // TODO f3=1 sh
+        case 0: size = 1; break;  // sb
+        case 1: size = 2; break;  // sh
+        case 2: size = 4; break;  // sw
         default: return STEP_ILLEGAL;
         }
+        if (!bus_write(addr, size, b)) return STEP_BUS_ERROR;
         break;
     }
 
