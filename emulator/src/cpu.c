@@ -34,13 +34,12 @@ static uint32_t imm_u(uint32_t inst) {
     return inst & 0xfffff000;
 }
 
-// TODO imm_j：jal 用的常數。參考 imm_b，對照指令的位元位置：
-//   inst 31     → imm[20]，含正負號
-//   inst 30–21  → imm[10:1]
-//   inst 20     → imm[11]
-//   inst 19–12  → imm[19:12]
-//
-// static uint32_t imm_j(uint32_t inst) { ... }
+static uint32_t imm_j(uint32_t inst) {
+    return ((uint32_t)((int32_t)inst >> 31) << 20)  // imm[20]，含符號擴展
+         | (inst & 0x000ff000)                       // imm[19:12]
+         | (((inst >> 20) & 0x1) << 11)              // imm[11]
+         | (((inst >> 21) & 0x3ff) << 1);            // imm[10:1]，imm[0] 是 0
+}
 
 // ---------------------------------------------------------------------------
 // 執行一條指令
@@ -160,7 +159,7 @@ StepResult cpu_step(Cpu *c) {
         switch (f3) {
         case 0: if (a == b) next = target; break;  // beq（示範）
         // TODO f3=1 bne
-        // TODO f3=4 blt    有號比較
+        case 4: if ((int32_t)a < (int32_t)b) next = target; break;  // blt
         // TODO f3=5 bge    有號比較
         // TODO f3=6 bltu
         // TODO f3=7 bgeu
@@ -174,7 +173,11 @@ StepResult cpu_step(Cpu *c) {
         break;
 
     // TODO op=0x17 auipc  rd = pc + imm_u
-    // TODO op=0x6f jal    rd = pc + 4，跳到 pc + imm_j（先完成上面的 imm_j）
+    case 0x6f:  // jal
+        c->x[rd] = c->pc + 4;
+        next = c->pc + imm_j(inst);
+        break;
+
     // TODO op=0x67 jalr   f3=0，rd = pc + 4，跳到 a + imm_i，並把目標的第 0 位清成 0
 
     case 0x0f:  // fence：單核心而且照順序執行，不用做事
