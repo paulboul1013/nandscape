@@ -86,7 +86,7 @@ StepResult cpu_step(Cpu *c) {
             break;
         case 0x20:
             switch (f3) {
-            // TODO f3=0 sub
+            case 0: c->x[rd] = a - b; break;  // sub
             // TODO f3=5 sra    左邊補正負號
             default: return STEP_ILLEGAL;
             }
@@ -158,11 +158,11 @@ StepResult cpu_step(Cpu *c) {
         uint32_t target = c->pc + imm_b(inst);
         switch (f3) {
         case 0: if (a == b) next = target; break;  // beq（示範）
-        // TODO f3=1 bne
+        case 1: if (a != b) next = target; break;  // bne
         case 4: if ((int32_t)a < (int32_t)b) next = target; break;  // blt
-        // TODO f3=5 bge    有號比較
-        // TODO f3=6 bltu
-        // TODO f3=7 bgeu
+        case 5: if ((int32_t)a >= (int32_t)b) next = target; break;  // bge
+        case 6: if (a < b) next = target; break;  // bltu
+        case 7: if (a >= b) next = target; break;  // bgeu
         default: return STEP_ILLEGAL;
         }
         break;
@@ -172,13 +172,20 @@ StepResult cpu_step(Cpu *c) {
         c->x[rd] = imm_u(inst);
         break;
 
-    // TODO op=0x17 auipc  rd = pc + imm_u
+    case 0x17:  // auipc
+        c->x[rd] = c->pc + imm_u(inst);
+        break;
+
     case 0x6f:  // jal
         c->x[rd] = c->pc + 4;
         next = c->pc + imm_j(inst);
         break;
 
-    // TODO op=0x67 jalr   f3=0，rd = pc + 4，跳到 a + imm_i，並把目標的第 0 位清成 0
+    case 0x67:  // jalr
+        if (f3 != 0) return STEP_ILLEGAL;
+        next = (a + imm_i(inst)) & ~1u;
+        c->x[rd] = c->pc + 4;
+        break;
 
     case 0x0f:  // fence：單核心而且照順序執行，不用做事
         if (f3 != 0) return STEP_ILLEGAL;
