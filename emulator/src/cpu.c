@@ -74,20 +74,20 @@ StepResult cpu_step(Cpu *c) {
         case 0x00:
             switch (f3) {
             case 0: c->x[rd] = a + b; break;  // add（示範）
-            // TODO f3=1 sll    位移量只看 b 的低 5 位
-            // TODO f3=2 slt    有號比較
-            // TODO f3=3 sltu   無號比較
-            // TODO f3=4 xor
-            // TODO f3=5 srl    左邊補 0
-            // TODO f3=6 or
-            // TODO f3=7 and
+            case 1: c->x[rd] = a << (b & 31); break;  // sll
+            case 2: c->x[rd] = (int32_t)a < (int32_t)b; break;  // slt
+            case 3: c->x[rd] = a < b; break;  // sltu
+            case 4: c->x[rd] = a ^ b; break;  // xor
+            case 5: c->x[rd] = a >> (b & 31); break;  // srl
+            case 6: c->x[rd] = a | b; break;  // or
+            case 7: c->x[rd] = a & b; break;  // and
             default: return STEP_ILLEGAL;
             }
             break;
         case 0x20:
             switch (f3) {
             case 0: c->x[rd] = a - b; break;  // sub
-            // TODO f3=5 sra    左邊補正負號
+            case 5: c->x[rd] = (int32_t)a >> (b & 31); break;  // sra
             default: return STEP_ILLEGAL;
             }
             break;
@@ -112,13 +112,22 @@ StepResult cpu_step(Cpu *c) {
         uint32_t imm = imm_i(inst);
         switch (f3) {
         case 0: c->x[rd] = a + imm; break;  // addi（示範）
-        // TODO f3=1 slli   f7=0x00，位移量就是 rs2 那 5 個位元（不是 b）
-        // TODO f3=2 slti
-        // TODO f3=3 sltiu  imm 一樣先符號擴展，再當成無號數比較
-        // TODO f3=4 xori
-        // TODO f3=5 srli（f7=0x00）和 srai（f7=0x20）
-        // TODO f3=6 ori
-        // TODO f3=7 andi
+        case 1:  // slli，位移量取自指令的 rs2 欄位
+            if (f7 != 0) return STEP_ILLEGAL;
+            c->x[rd] = a << rs2;
+            break;
+        case 2: c->x[rd] = (int32_t)a < (int32_t)imm; break;  // slti
+        case 3: c->x[rd] = a < imm; break;  // sltiu，imm 已符號擴展
+        case 4: c->x[rd] = a ^ imm; break;  // xori
+        case 5:
+            switch (f7) {
+            case 0x00: c->x[rd] = a >> rs2; break;  // srli
+            case 0x20: c->x[rd] = (int32_t)a >> rs2; break;  // srai
+            default: return STEP_ILLEGAL;
+            }
+            break;
+        case 6: c->x[rd] = a | imm; break;  // ori
+        case 7: c->x[rd] = a & imm; break;  // andi
         default: return STEP_ILLEGAL;
         }
         break;
